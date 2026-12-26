@@ -58,6 +58,10 @@ public final class ShadowrocketLiveIO: ModeLinkIO {
             lastReadFailure = .targetUnavailable(error)
             return nil
         case .success(let app):
+            guard app.processIdentifier == processIdentifier else {
+                lastReadFailure = .targetUnavailable(.processChanged)
+                return nil
+            }
             let readback = ShadowrocketReadback(processIdentifier: app.processIdentifier)
             switch readback.readFullState(within: min(6.0, timeLeft)) {
             case .success(let state):
@@ -86,6 +90,11 @@ public final class ShadowrocketLiveIO: ModeLinkIO {
     public func requestSetRoute(_ target: ModeTarget) {
         lastShortcutOutcome = nil
         guard actionFailureLatch == nil else { return }
+        guard let (initialApp, _) = preflight() else { return }
+        guard prepareVisibleTargetForWrite(initialApp) else {
+            actionFailureLatch = "全局路由切换前，未能确认 Shadowrocket 已处于可见的严格目标状态；未执行写入"
+            return
+        }
         guard let (app, state) = preflight() else { return }
         guard Policy.nextAction(target: target, from: state.observation) ==
                 .perform(.runRouteShortcut(target)) else {
@@ -146,6 +155,10 @@ public final class ShadowrocketLiveIO: ModeLinkIO {
             return
         }
         if case .select = chosen {
+            guard isVerifiedVisible(app) else {
+                actionFailureLatch = "路由选择前目标不可见；未按选项"
+                return
+            }
             let choiceOutcome = reader.pressNativeRouteChoice(target.route)
             guard choiceOutcome == .pressed else {
                 actionFailureLatch = "无法按下已校验的全局路由选项「\(target.route.rawValue)」：\(choiceOutcome)"
@@ -156,38 +169,83 @@ public final class ShadowrocketLiveIO: ModeLinkIO {
         // After the option press the chooser closes itself. Use the existing
         // readback (with its verified navigation and transient retry) to
         // prove the actual route, not the button's exit code.
-        let routeDeadline = min(operationDeadline, Date().addingTimeInterval(12.0))
-        while Date() < routeDeadline {
-            let timeLeft = remaining
-            guard timeLeft > 0.05 else { break }
-            let readback = ShadowrocketReadback(processIdentifier: app.processIdentifier)
-            switch readback.readFullState(within: min(4.0, timeLeft)) {
-            case .success(let state):
-                if state.route == target.route { return }
-            case .failure(let failure):
-                lastReadFailure = failure
-            }
-            Thread.sleep(forTimeInterval: 0.2)
+        guard waitForStableReadback(target, routeOnly: true) else {
+            actionFailureLatch = "已按下全局路由选择项，但未连续确认目标路由 \(target.route.rawValue)"
+            return
         }
-        actionFailureLatch = "已按下全局路由选择项，但重新读回仍未确认目标路由 \(target.route.rawValue)"
     }
 
-    /// Some Shadowrocket route updates only become visible in AX after the
-    /// app really is frontmost. Activate, then wait briefly for the actual
-    /// NSWorkspace frontmost identity to match; repeat a few times.
-    private static func ensureShadowrocketFront(_ app: NSRunningApplication) {
-        for _ in 0..<20 {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
-                return
-            }
-            _ = app.activate(options: [.activateAllWindows])
-            Thread.sleep(forTimeInterval: 0.10)
+    private func isVerifiedVisible(_ app: NSRunningApplication) -> Bool {
+        guard case .success(let current) = ShadowrocketAXTarget.locate(),
+              current.processIdentifier == processIdentifier,
+              app.processIdentifier == processIdentifier,
+              ShadowrocketAXTrust.status() == .allowed else { return false }
+        return !current.isHidden
+    }
+
+    /// A foreground handoff is cooperative on current macOS and may be
+    /// denied e.g. when another program is frontmost. Request it once, but
+    /// never force it or use coordinates. The actual write boundary remains
+    /// the verified visible process, exact AX chooser and fresh readback.
+    private func prepareVisibleTargetForWrite(_ app: NSRunningApplication) -> Bool {
+        guard isVerifiedVisible(app) else { return false }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier {
+            return true
         }
+        if #available(macOS 14.0, *), NSApp.isActive {
+            NSApp.yieldActivation(to: app)
+            _ = app.activate(from: NSRunningApplication.current, options: [.activateAllWindows])
+        } else {
+            _ = app.activate(options: [.activateAllWindows])
+        }
+        let deadline = min(operationDeadline, Date().addingTimeInterval(1.0))
+        while Date() < deadline {
+            guard isVerifiedVisible(app) else { return false }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier {
+                return true
+            }
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.10))
+        }
+        // Target-directed AX actions may be safe on a visible background
+        // window, unlike coordinate clicks. Use the existing strict
+        // fresh-read and exact selector gates; no success without stable
+        // readback, and never retry an uncertain write.
+        return isVerifiedVisible(app)
+    }
+
+    /// A successful AXPress is not confirmation. Wait for consecutive
+    /// actual observations; never re-issue an uncertain press.
+    private func waitForStableReadback(_ target: ModeTarget, routeOnly: Bool) -> Bool {
+        let deadline = min(operationDeadline, Date().addingTimeInterval(12.0))
+        var stable = StableModeReadback()
+        while Date() < deadline {
+            guard case .success(let app) = ShadowrocketAXTarget.locate(),
+                  app.processIdentifier == processIdentifier,
+                  ShadowrocketAXTrust.status() == .allowed else { return false }
+            let remaining = min(deadline.timeIntervalSinceNow, 4.0)
+            guard remaining > 0.05 else { break }
+            switch ShadowrocketReadback(processIdentifier: processIdentifier).readFullState(within: remaining) {
+            case .success(let state):
+                if stable.observe(state.observation, target: target, routeOnly: routeOnly) {
+                    return true
+                }
+            case .failure(let failure):
+                stable.reset()
+                lastReadFailure = failure
+            }
+            Thread.sleep(forTimeInterval: 0.20)
+        }
+        return false
     }
 
     public func requestSetProxyType(_ target: ModeTarget) {
         lastTypeFailure = nil
         guard actionFailureLatch == nil else { return }
+        guard let (initialApp, _) = preflight() else { return }
+        guard prepareVisibleTargetForWrite(initialApp) else {
+            actionFailureLatch = "代理类型切换前未确认目标仍可见；未执行写入"
+            return
+        }
         guard let (app, state) = preflight() else { return }
         let decision = Policy.nextAction(target: target, from: state.observation)
         guard decision == .perform(.setProxyType(target, target.proxyType)) else {
@@ -231,11 +289,20 @@ public final class ShadowrocketLiveIO: ModeLinkIO {
                 return
             }
             Thread.sleep(forTimeInterval: 0.15)
+            guard isVerifiedVisible(app) else {
+                actionFailureLatch = "代理类型选择前目标不可见；未按选项"
+                return
+            }
             let choiceOutcome = reader.pressProxyTypeChoice(target.proxyType)
             if choiceOutcome == .missing { continue }
             guard choiceOutcome == .pressed else {
                 lastTypeFailure = .pressChoice(choiceOutcome)
                 actionFailureLatch = "选择代理类型失败：\(choiceOutcome)"
+                return
+            }
+            guard waitForStableReadback(target, routeOnly: false) else {
+                lastTypeFailure = .timeout
+                actionFailureLatch = "代理类型选择已按下，但未连续读回目标路由、代理类型与 VPN"
                 return
             }
             lastTypeFailure = nil

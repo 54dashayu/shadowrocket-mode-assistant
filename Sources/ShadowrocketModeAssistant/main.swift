@@ -807,54 +807,95 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
         let io = ShadowrocketLiveIO(processIdentifier: app.processIdentifier)
         let outcome = Coordinator(io: io).request(target)
 
+        // Differentiate a transient action acknowledgement from the actual
+        // final state. Never replay a write after an uncertain acknowledgement.
+        // For a timed trial, a failed coordinator still requires recovery and
+        // cannot be awarded validation credit by this late-read path.
         switch outcome {
         case .alreadySatisfied:
             let message = "当前已经就是「\(target.displayName)」，未执行任何动作。"
-            guard let now = actualReadAndDisplay(detailOnSuccess: message) else {
-                handleSwitchFailure("操作前已满足，但最终只读复核失败；不显示成功。",
+            guard confirmActualMode(target, processIdentifier: app.processIdentifier,
+                                    detail: message) else {
+                handleSwitchFailure("操作前已满足，但最终连续只读复核失败；不显示成功。",
                                     purpose: purpose)
                 return
             }
-            if Policy.isFullyVerified(target: target, in: now.observation) {
-                handleVerifiedSuccess(target: target, purpose: purpose,
-                                      actionPerformed: false)
-            } else {
-                handleSwitchFailure(
-                    "操作前已满足，但最后一次读回没有再次确认两项与 VPN；不显示成功。",
-                    purpose: purpose)
+            handleVerifiedSuccess(target: target, purpose: purpose, actionPerformed: false)
+        case .success:
+            let message = "已连续两次读回目标路由、代理类型和 VPN 已连接。"
+            guard confirmActualMode(target, processIdentifier: app.processIdentifier,
+                                    detail: message) else {
+                handleSwitchFailure("操作结束，但最终连续只读复核没有确认两项与 VPN；不显示成功。",
+                                    purpose: purpose)
+                return
             }
-        case .success(_, let after):
-            let message = "成功：二次读回 \(after.route?.rawValue ?? "未知") + \(after.proxyType?.rawValue ?? "未知")，VPN 已连接。"
-            var reconfirmed = false
-            for attempt in 0..<2 {
-                Thread.sleep(forTimeInterval: attempt == 0 ? 0.35 : 0.5)
-                guard let now = actualReadAndDisplay(detailOnSuccess: message) else {
-                    reconfirmed = false
-                    break
-                }
-                if Policy.isFullyVerified(target: target, in: now.observation) {
-                    reconfirmed = true
-                    break
-                }
-            }
-            if reconfirmed {
-                handleVerifiedSuccess(target: target, purpose: purpose,
-                                      actionPerformed: true)
-            } else {
-                handleSwitchFailure(
-                    "操作结束，但最后一次重新读取没有再次确认两项与 VPN；不显示成功。",
-                    purpose: purpose)
-            }
+            handleVerifiedSuccess(target: target, purpose: purpose, actionPerformed: true)
         case .blocked(let reason, _):
-            handleSwitchFailure("停止，不显示成功：\(io.lastReadFailure?.message ?? reason.message)",
-                                purpose: purpose)
-        case .failed(let reason, _, _):
+            let message = "停止，不显示成功：\(io.lastReadFailure?.message ?? reason.message)"
+            if confirmLateNormalResult(target, processIdentifier: app.processIdentifier,
+                                       purpose: purpose) { return }
+            handleSwitchFailure(message, purpose: purpose)
+        case .failed(let reason, let before, let after):
             let extra = io.lastTypeFailure.map { "；代理类型动作：\($0)" } ?? ""
-            handleSwitchFailure("失败，不显示成功：\(reason.message)\(extra)",
+            let diagnostic = "；初始 \(before.route?.rawValue ?? "未知")/\(before.proxyType?.rawValue ?? "未知")，末次 \(after.route?.rawValue ?? "未知")/\(after.proxyType?.rawValue ?? "未知")"
+            if confirmLateNormalResult(target, processIdentifier: app.processIdentifier,
+                                       purpose: purpose) { return }
+            handleSwitchFailure("失败，不显示成功：\(reason.message)\(extra)\(diagnostic)",
                                 purpose: purpose)
         case .busy:
             handleSwitchFailure("有操作占用，未执行写入；不显示成功。", purpose: purpose)
         }
+    }
+
+    /// Fresh confirmation on the original exact process only. Transient
+    /// navigation errors and mismatches reset the streak instead of ending
+    /// the first read. No mode-changing action is performed here.
+    private func confirmActualMode(_ target: ModeTarget, processIdentifier: pid_t,
+                                   detail: String) -> Bool {
+        let deadline = min(Date().addingTimeInterval(12.0),
+                           activeAttempt?.expiresAt ?? .distantFuture)
+        var stability = StableModeReadback()
+        while Date() < deadline {
+            guard ShadowrocketAXTrust.status() == .allowed,
+                  case .success(let app) = ShadowrocketAXTarget.locate(),
+                  app.processIdentifier == processIdentifier, !app.isHidden else { return false }
+            let remaining = min(6.0, deadline.timeIntervalSinceNow)
+            guard remaining > 0.05 else { break }
+            let result = ShadowrocketReadback(processIdentifier: processIdentifier)
+                .readFullState(within: remaining)
+            switch result {
+            case .success(let state):
+                if stability.observe(state.observation, target: target, routeOnly: false) {
+                    guard Date() <= deadline, ShadowrocketAXTrust.status() == .allowed,
+                          case .success(let current) = ShadowrocketAXTarget.locate(),
+                          current.processIdentifier == processIdentifier, !current.isHidden else { return false }
+                    lastState = state
+                    lastReadProcessID = processIdentifier
+                    showState(state, detail: detail)
+                    return true
+                }
+            case .failure:
+                stability.reset()
+            }
+            Thread.sleep(forTimeInterval: 0.20)
+        }
+        return false
+    }
+
+    private func confirmLateNormalResult(_ target: ModeTarget,
+                                         processIdentifier: pid_t,
+                                         purpose: SwitchPurpose) -> Bool {
+        guard case .normal = purpose, activeAttempt == nil, interruptedAttempt == nil else {
+            return false
+        }
+        guard confirmActualMode(target, processIdentifier: processIdentifier,
+                                detail: "此前操作反馈未确认；现已连续两次真实读回目标状态，未重复执行写入。") else {
+            return false
+        }
+        // This only recognises an actual normal-mode state, never awards
+        // recovery credit and never unlocks a previously locked direct mode.
+        handleVerifiedSuccess(target: target, purpose: .normal, actionPerformed: false)
+        return true
     }
 
     private func handleVerifiedSuccess(target: ModeTarget, purpose: SwitchPurpose,

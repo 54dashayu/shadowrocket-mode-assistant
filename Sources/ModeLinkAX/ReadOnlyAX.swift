@@ -12,7 +12,7 @@ public enum ShadowrocketAXTarget {
     public static let expectedBundlePath = "/Applications/Shadowrocket.app"
 
     public enum LocateError: Error, Equatable {
-        case notRunning, ambiguous, wrongPath, wrongVersion, invalidSignature, launchNotAllowed, launchFailed, launchTimedOut, revealFailed
+        case notRunning, ambiguous, wrongPath, wrongVersion, invalidSignature, launchNotAllowed, launchFailed, launchTimedOut, revealFailed, processChanged
     }
 
     /// Exact-bundle-ID, exact-path, exact-version, exactly-one-process allowlist.

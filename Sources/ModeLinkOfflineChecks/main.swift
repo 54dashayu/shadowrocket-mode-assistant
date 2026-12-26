@@ -796,5 +796,25 @@ func checkTargetVisibilityPolicy() {
     check(!TargetVisibilityPolicy.mayHide(exactSameProcess: true, fullyVerified: true, pendingRecovery: false, permissionAllowed: false), "no hiding when access revoked")
 }
 checkTargetVisibilityPolicy()
+func checkStableModeReadback() {
+    var stable = StableModeReadback()
+    let blue = observation(route: .proxy, type: .noneTUN)
+    let green = observation(route: .config, type: .http)
+    let routeOnly = observation(route: .proxy, type: .http)
+    check(!stable.observe(blue, target: .globalProxy, routeOnly: false), "one read cannot satisfy stability")
+    check(stable.observe(blue, target: .globalProxy, routeOnly: false), "two identical fresh blue reads")
+    check(!stable.observe(green, target: .globalProxy, routeOnly: false), "mismatch resets")
+    check(!stable.observe(blue, target: .globalProxy, routeOnly: false), "new streak after mismatch")
+    check(!stable.observe(observation(route: .proxy, type: .noneTUN, vpn: nil), target: .globalProxy, routeOnly: false), "unknown VPN resets")
+    check(!stable.observe(blue, target: .globalProxy, routeOnly: false), "unknown VPN broke streak")
+    stable.reset()
+    check(!stable.observe(routeOnly, target: .globalProxy, routeOnly: true), "route stage first read")
+    check(!stable.observe(blue, target: .globalProxy, routeOnly: true), "changed type restarts stability")
+    check(stable.observe(blue, target: .globalProxy, routeOnly: true), "route stage identical readings")
+    stable.reset()
+    check(!stable.observe(routeOnly, target: .globalProxy, routeOnly: false), "wrong type not full success")
+    check(!stable.observe(observation(route: .proxy, type: nil), target: .globalProxy, routeOnly: true), "missing type never stable")
+}
+checkStableModeReadback()
 
 print("Offline mock checks passed: \(checksPassed). No AppKit, Accessibility, Shortcuts, or network code was imported or run.")

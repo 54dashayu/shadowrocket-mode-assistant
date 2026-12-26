@@ -21,12 +21,23 @@ proof of success.
    - only if the route readback matches may it set proxy type through the
      verified native 代理类型 chooser (two exact options, one selected).
    - if the route readback does not match, never proceed to the type chooser.
-6. After a fresh readback that matches route + type + connected VPN, re-read
-   once more after a short settle (two attempts, 0.35 s then 0.5 s) before
-   displaying success. If the confirmation fails, report failure not success.
+6. Before writing, request cooperative foreground activation once. It may be
+   denied by macOS; never force activation or use coordinates. The write still
+   requires the exact visible process, permission, fresh state and exact chooser.
+7. Each write is followed by bounded, consecutive matching observations.
+   A mismatch, unknown field or transient read error resets the streak.
+   Before displaying verified success, the app independently requires two
+   consecutive fresh target-route, target-type and connected VPN observations
+   within a bounded final confirmation, with the original exact visible process
+   and access rechecked.
 
-A blocked, failed, ambiguous, unknown, truncated or timed-out step stops; it
-never shows a success colour and never hides the failure.
+A blocked, failed, ambiguous, unknown, truncated or timed-out step stops further
+mode writes. If a **normal**, non-timed switch had an uncertain acknowledgement,
+the app can use the same bounded final read-only confirmation (up to 12 seconds)
+to verify the actual target mode, explicitly noting the earlier uncertainty.
+It never repeats a mode-changing press, never claims success without two
+matching fresh observations, and cannot create or unlock recovery credits via
+this path. A failed timed trial is still ineligible and must recover.
 
 ## First-time direct validation and local rollback
 
@@ -110,4 +121,4 @@ An actual hidden Shadowrocket window is not a readable visible AX standard windo
 - 90 秒总预算、8 秒计时、3 秒宽限、最多 2 次恢复；timer 自然触发且未人工干预才可能通过。
 - 人工提前「恢复日常」绝不算自动通过；重启/睡眠/过期均不误标，仍会做安全恢复但不设置验证。
 - 验证后直连成为普通持久模式；「恢复日常（本机）」一直保留。
-- 失败只显示失败，不显示成功，不隐藏；所有未识别状态停止。
+- 写入反馈不确定时停止继续写入；普通操作最多 12 秒只读复核，连续两次真实匹配才显示已核验，绝不补写或授予回退资格。失败的计时试验仍不计通过；无法确认时显示失败、不隐藏。

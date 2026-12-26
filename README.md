@@ -2,7 +2,7 @@
 
 <img src="Resources/Icon/AppIcon-1254.png" width="144" alt="Three-color network mode icon">
 
-**An independent, local-only macOS helper for Shadowrocket.** Source release v1.1.5; no downloadable application binary yet. [中文说明](README.zh-CN.md) · [MIT License](LICENSE)
+**An independent, local-only macOS helper for Shadowrocket.** Source release v1.1.6; no downloadable application binary yet. [中文说明](README.zh-CN.md) · [MIT License](LICENSE)
 
 Not affiliated with or endorsed by Shadowrocket. The name identifies the separate app this tool operates. The user must already have a working Shadowrocket configuration.
 
@@ -50,6 +50,8 @@ As of v1.1.4, if the only missing component is the main Shadowrocket app, openin
 
 v1.1.5 also hides the verified Shadowrocket window after successful reads and mode changes, without quitting it or disconnecting the VPN. A hidden window cannot be reliably read through AX, so the assistant temporarily reveals it during user operations, then hides it again after a fresh verified result. It does not hide during timed recovery or on failure. A window can briefly appear; a running Dock icon can remain.
 
+v1.1.6 improves readback after a mode change: it requests cooperative foreground activation before an exact-target write and waits for consecutive matching observations. If a normal operation reports an uncertain acknowledgement, it may perform a bounded, read-only final verification; it never repeats a mode-changing press. Failed timed trials still cannot award validation credit. Two normal blue/green cycles and both timed local recovery checks were verified on the supported test Mac; other window arrangements and versions are not claimed tested.
+
 Unknown version, bundle path, language/UI shape, ambiguous controls, unknown
 fields or missing VPN **stop the operation**. No alternative text matching,
 coordinate tapping, blind toggle or “continue anyway” path exists. Details:
@@ -59,7 +61,7 @@ coordinate tapping, blind toggle or “continue anyway” path exists. Details:
 
 Every switch starts with a fresh read. It validates the whole observed layout,
 selects only the exact native chooser option, then reads route, proxy type and
-VPN again. Any partial/unknown/timeout state stops. Before the first direct
+VPN again. An uncertain acknowledgement stops further mode writes; only fresh, consecutive, exact-target confirmation can report the actual normal mode. Before the first direct
 trial the app persists a 90-second recovery obligation, uses an 8-second
 (+3-second grace) local timer, retries at most twice, and only awards a
 validation if the timer actually fired, no manual recovery happened, and a
@@ -79,7 +81,7 @@ toolchain (verified with Swift 6.4.4). No third-party packages.
 # Optional: regenerate AppIcon.icns from the retained original 1254px PNG
 bash scripts/build_app_icon.sh
 
-# 194 synthetic, core-only checks. No real AX/Shortcut/network call.
+# 205 synthetic, core-only checks. No real AX/Shortcut/network call.
 bash scripts/check_offline.sh
 
 # Ad-hoc local development build (choose your own bundle id)

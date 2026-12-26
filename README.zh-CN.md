@@ -2,7 +2,7 @@
 
 <img src="Resources/Icon/AppIcon-1254.png" width="144" alt="三色网络模式图标">
 
-**独立运行的 macOS 本机 Shadowrocket 模式切换工具。** v1.1.5 源码版，暂不提供可下载的应用二进制。[English](README.md) · [MIT 许可证](LICENSE)
+**独立运行的 macOS 本机 Shadowrocket 模式切换工具。** v1.1.6 源码版，暂不提供可下载的应用二进制。[English](README.md) · [MIT 许可证](LICENSE)
 
 不是 Shadowrocket 官方工具，也未获其背书。需用户自行安装并配置好 Shadowrocket。
 
@@ -42,6 +42,8 @@ Shadowrocket 的界面，不管理节点、不建立代理连接。**配置** �
 
 v1.1.5 在核验成功后自动隐藏 Shadowrocket 主窗口，不退出进程、不关闭 VPN。隐藏窗口无法可靠 AX 读回，故操作期间会短暂恢复显示，成功后重新隐藏；计时回退期间及失败时不隐藏。运行中的 Dock 图标可能仍在。
 
+v1.1.6 改进切换后的读回：写入前请求系统协作激活确切目标，并等待连续两次匹配的现场状态；普通操作反馈不确定时，允许有限的只读复核，不重复写入。失败的计时试验仍不能授予回退资格。本机支持环境已完成两轮普通蓝绿切换与两种计时回退验证；不代表其他窗口排列或版本已验证。
+
 未知版本、路径、语言/界面形态、不唯一控件、读不到的字段或未知 VPN 都
 **停止**。没有猜文本、坐标点击、盲 Toggle 或“仍然继续”的路径。
 详见 [COMPATIBILITY.md](COMPATIBILITY.md)。
@@ -49,8 +51,7 @@ v1.1.5 在核验成功后自动隐藏 Shadowrocket 主窗口，不退出进程�
 ## 安全模型摘要
 
 每一步切换都先现场读取、严格验证整个界面结构，只按原生选择页里精确匹配的
-选项；每次动作后再读取路由、代理类型和 VPN。任何 partial / unknown /
-timeout 都停止。第一次直连试验向 90 秒预算内持久登记本机恢复义务，使用
+选项；每次动作后再读取路由、代理类型和 VPN。反馈不确定时停止进一步写入，只允许有限的真实状态复核。第一次直连试验向 90 秒预算内持久登记本机恢复义务，使用
 8 秒（+3 秒宽限）的 App 内计时器，恢复最多 2 次；只有计时器确实触发、
 没有人提前手动恢复、且全新读回确认 **配置 + HTTP + VPN 已连接** 才授予
 验证通过。点「恢复日常（本机）」绝不会冒充自动通过。退出或睡眠会使未完成
@@ -64,7 +65,7 @@ Swift 6.4.4）。没有第三方依赖。
 
 ```sh
 bash scripts/build_app_icon.sh      # 可选：从保留的 1254px 原图重建 AppIcon.icns
-bash scripts/check_offline.sh       # 194 项只依赖核心逻辑的合成检查
+bash scripts/check_offline.sh       # 205 项只依赖核心逻辑的合成检查
 BUNDLE_ID='com.yourorg.shadowrocket-mode-assistant' bash scripts/build_app.sh
 
 # 使用自己的 Developer ID

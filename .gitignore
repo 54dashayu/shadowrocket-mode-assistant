@@ -1,0 +1,7 @@
+.build/
+.cache/
+.swiftpm/
+dist/
+.DS_Store
+
+.local-handoff/

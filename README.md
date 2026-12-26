@@ -2,7 +2,7 @@
 
 <img src="Resources/Icon/AppIcon-1254.png" width="144" alt="Three-color network mode icon">
 
-**An independent, local-only macOS helper for Shadowrocket.** Source release v1.1.2; no downloadable application binary yet. [中文说明](README.zh-CN.md) · [MIT License](LICENSE)
+**An independent, local-only macOS helper for Shadowrocket.** Source release v1.1.4; no downloadable application binary yet. [中文说明](README.zh-CN.md) · [MIT License](LICENSE)
 
 Not affiliated with or endorsed by Shadowrocket. The name identifies the separate app this tool operates. The user must already have a working Shadowrocket configuration.
 
@@ -41,10 +41,12 @@ The only validated environment is:
 - macOS **27.3.1** (26C91), arm64 build; target-scoped Accessibility available.
   Requires macOS 27.3+; earlier systems are unsupported.
 - **Shadowrocket 2.2.94 (3564)**, bundle `com.liguangming.Shadowrocket`, at
-  `/Applications/Shadowrocket.app`, exactly one running instance.
+  `/Applications/Shadowrocket.app`, exactly one running instance before any UI action.
 - Simplified-Chinese Shadowrocket labels, with the exact tab group and native
   global-route/type chooser structure.
 - System VPN list showing the Shadowrocket VPN connected.
+
+As of v1.1.4, if the only missing component is the main Shadowrocket app, opening this assistant or selecting a mode can launch the exact installed, signature-verified app once, but only with target access and a previously connected VPN. The menu-bar helper and VPN extension may remain running independently. It waits for the main process and reads fresh state, with no launch or mode write from a recovery timer.
 
 Unknown version, bundle path, language/UI shape, ambiguous controls, unknown
 fields or missing VPN **stop the operation**. No alternative text matching,
@@ -75,7 +77,7 @@ toolchain (verified with Swift 6.4.4). No third-party packages.
 # Optional: regenerate AppIcon.icns from the retained original 1254px PNG
 bash scripts/build_app_icon.sh
 
-# 175 synthetic, core-only checks. No real AX/Shortcut/network call.
+# 184 synthetic, core-only checks. No real AX/Shortcut/network call.
 bash scripts/check_offline.sh
 
 # Ad-hoc local development build (choose your own bundle id)

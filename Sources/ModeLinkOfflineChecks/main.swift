@@ -762,5 +762,26 @@ checkDuplicateRequestIsRejectedWhileBusy()
 checkReleasePolicy()
 checkNativeRouteChooser()
 checkTimedRecoveryAttempt()
+func checkColdLaunchPolicy() {
+    func allowed(_ missing: Bool = true, _ identity: Bool = true,
+                 _ signature: Bool = true, _ permission: Bool = true,
+                 _ vpn: VPNConnectionState = .connected,
+                 _ user: Bool = true) -> Bool {
+        TargetLaunchPolicy.mayLaunch(targetNotRunning: missing,
+            installedIdentityMatches: identity, signatureValid: signature,
+            targetPermissionAllowed: permission, vpn: vpn, userPreflight: user)
+    }
+    check(allowed(), "cold launch allowed only with all conditions")
+    check(!allowed(false), "never relaunch a running or ambiguous target")
+    check(!allowed(true, false), "wrong installed metadata must stop")
+    check(!allowed(true, true, false), "unverified signature must stop")
+    check(!allowed(true, true, true, false), "missing target permission must stop")
+    for vpn: VPNConnectionState in [.disconnected, .connecting, .unknown] {
+        check(!allowed(true, true, true, true, vpn), "must not launch with unverified VPN")
+    }
+    check(!allowed(true, true, true, true, .connected, false),
+          "no cold launch during non-user timed recovery")
+}
+checkColdLaunchPolicy()
 
 print("Offline mock checks passed: \(checksPassed). No AppKit, Accessibility, Shortcuts, or network code was imported or run.")

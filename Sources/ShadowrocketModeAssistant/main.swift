@@ -143,10 +143,12 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: false
         )
-        window.title = "Shadowrocket 模式助手"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let versionedTitle = version.map { "Shadowrocket 模式助手 v\($0)" } ?? "Shadowrocket 模式助手"
+        window.title = versionedTitle
         window.isRestorable = false
 
-        let title = NSTextField(wrappingLabelWithString: "Shadowrocket 模式助手")
+        let title = NSTextField(wrappingLabelWithString: versionedTitle)
         style(title, size: 23, weight: .semibold)
         let subtitle = NSTextField(wrappingLabelWithString:
             "点击模式后，先读取实际状态，再执行必要切换，并再次读回确认。")
@@ -352,6 +354,39 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
                   headline: "⚠️ 未核验",
                   facts: "全局路由：未知　　·　　代理类型：未知　　·　　VPN：未知",
                   detail: message)
+    }
+
+    /// This is called only before a user-facing operation, before any
+    /// mode write / trial record. The timed recovery path never calls it.
+    private func prepareUserTarget(_ continuation: @escaping () -> Void) {
+        ShadowrocketAXTarget.prepareForUserOperation { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                continuation()
+            case .failure(let error):
+                switch error {
+                case .ambiguous, .wrongPath, .wrongVersion, .invalidSignature:
+                    self.invalidateValidationState()
+                default:
+                    // A preflight-only failure cannot imply a failed mode
+                    // write. Keep previous validation credits, but require
+                    // a fresh actual read before allowing any future write.
+                    break
+                }
+                let detail: String
+                switch error {
+                case .launchNotAllowed:
+                    detail = "Shadowrocket 主程序未运行，且 VPN 未确认已连接或权限未允许。请手动打开并确认 VPN 后重试。"
+                case .launchTimedOut, .launchFailed, .notRunning:
+                    detail = "Shadowrocket 主程序尚未就绪；请打开其窗口后点「重新读取」。"
+                default:
+                    detail = "无法确认唯一匹配版本、路径和签名的 Shadowrocket（\(error)）；请检查安装。"
+                }
+                self.clearStateWithFailure(detail + " 未执行任何模式切换。")
+                self.finishWork()
+            }
+        }
     }
 
     @discardableResult
@@ -587,16 +622,23 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.refreshAccessStatus()
-            let state = self.actualReadAndDisplay(
-                detailOnSuccess: automatic
-                    ? "打开时读取完成；未执行任何切换。"
-                    : "读取完成；未执行任何切换。")
-            self.finishWork()
+            let read = {
+                let state = self.actualReadAndDisplay(
+                    detailOnSuccess: automatic
+                        ? "打开时读取完成；未执行任何切换。"
+                        : "读取完成；未执行任何切换。")
+                self.finishWork()
+                if self.interruptedAttempt != nil {
+                    self.handleInterruptedAttemptAfterRead(state)
+                } else if let notice = self.interruptedNotice {
+                    self.interruptedNotice = nil
+                    self.detailValue.stringValue = notice
+                }
+            }
             if self.interruptedAttempt != nil {
-                self.handleInterruptedAttemptAfterRead(state)
-            } else if let notice = self.interruptedNotice {
-                self.interruptedNotice = nil
-                self.detailValue.stringValue = notice
+                read() // never launch during an interrupted recovery
+            } else {
+                self.prepareUserTarget(read)
             }
         }
     }
@@ -681,6 +723,18 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
 
     private func startTimedTrial(kind: TimedRecoveryKind, target: ModeTarget) {
         guard !running, activeAttempt == nil, interruptedAttempt == nil else { return }
+        // Do not arm a trial until the target is ready. A cold start
+        // therefore cannot consume or invalidate an already-completed trial.
+        guard beginWork("正在确认 Shadowrocket 主程序已就绪…") else { return }
+        prepareUserTarget { [weak self] in
+            guard let self else { return }
+            self.finishWork()
+            self.armTimedTrial(kind: kind, target: target)
+        }
+    }
+
+    private func armTimedTrial(kind: TimedRecoveryKind, target: ModeTarget) {
+        guard !running, activeAttempt == nil, interruptedAttempt == nil else { return }
         lastTrialFailureMessage = nil
         let attempt = TimedRecoveryAttempt(kind: kind, now: Date())
         activeAttempt = attempt
@@ -702,7 +756,12 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.refreshAccessStatus()
-            self.executeSwitch(target, purpose: purpose)
+            if self.activeAttempt == nil && self.interruptedAttempt == nil {
+                self.prepareUserTarget { self.executeSwitch(target, purpose: purpose) }
+            } else {
+                // Preserve the existing timed-trial and recovery budget.
+                self.executeSwitch(target, purpose: purpose)
+            }
         }
     }
 

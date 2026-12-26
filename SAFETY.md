@@ -62,6 +62,10 @@ Direct is gated until the app has completed a local timed self-test.
    not auto-revert every 8 seconds. The always-visible local recovery button
    remains. Re-validating the safe test later is allowed.
 
+## Cold-start behavior (v1.1.4)
+
+The main app, menu-bar helper and VPN tunnel are separate processes. If the main app is absent when the user opens/reopens the assistant, requests a fresh read or selects a mode, the assistant may issue one bounded non-activating launch request for the exact supported app. It checks bundle path, identifier, exact version/build, the observed official signing requirement, the target-scoped permission, and the VPN's current connected state. It requires a fresh read before any mode change. A refusal/timeout before writes is not a failed mode switch and does not award validation; an identity mismatch invalidates prior validation. Existing timed recovery paths never launch a process. A closed window or exited main app does not itself disconnect the VPN; an unknown or disconnected VPN still stops.
+
 ## Sleep, quit, restart and expiry
 
 - If a persisted attempt exists at launch, it is **never resumed or awarded**:

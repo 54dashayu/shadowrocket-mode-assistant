@@ -7,7 +7,7 @@
 | Target app | bundle ID `com.liguangming.Shadowrocket` | Any other bundle: stop |
 | Target path | exactly `/Applications/Shadowrocket.app` | Different path: stop |
 | Target version | **2.2.94 (3564)** | Different version/build: stop; do not relax the check |
-| Target instances | exactly one running instance | Missing/multiple: stop |
+| Target instances | exactly one running instance before UI access | When absent, a user-facing preflight can start the exact official installed app once if signature, permission and connected VPN are confirmed; multiple instances: stop |
 | UI language | the verified Simplified-Chinese labels | Other language, text or layout: stop |
 | Global-route chooser | options exactly `配置, 根据配置文件规则转发流量。`, `代理, 通过代理转发流量。`, `直连, 不使用代理转发流量。`, `场景, 根据场景转发流量。`; exactly one selected | Any unexpected count, role, enabled/action failure or selection: stop |
 | Proxy-type chooser | AXHeading `代理类型`, exactly `HTTP` and `None, TUN 模式`, exactly one selected | Undefined/ambiguous choice: stop |
@@ -21,7 +21,7 @@
 
 `ShadowrocketAXTarget.locate()` checks the exact bundle ID, exact bundle path,
 exact `CFBundleShortVersionString` and `CFBundleVersion`, and exactly one
-process. Any failure is an error observation; no AX read or switch follows.
+process. Any failure is an error observation; no AX read or switch follows until a fresh exact target is confirmed. v1.1.4 permits a bounded user-facing cold start only for the verified installed app with the observed official signing requirement, target access and connected VPN. No automatic cold start during a timed recovery.
 
 The screen-state parser accepts only exact known labels and values. A missing,
 duplicated or ambiguous field, a truncated AX scan, an unexpected chooser

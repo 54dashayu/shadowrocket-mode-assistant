@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import ApplicationServices
+import Security
 import ModeLinkCore
 
 /// Target allowlist. Every AX request path in this project starts here.
@@ -11,7 +12,7 @@ public enum ShadowrocketAXTarget {
     public static let expectedBundlePath = "/Applications/Shadowrocket.app"
 
     public enum LocateError: Error, Equatable {
-        case notRunning, ambiguous, wrongPath, wrongVersion
+        case notRunning, ambiguous, wrongPath, wrongVersion, invalidSignature, launchNotAllowed, launchFailed, launchTimedOut
     }
 
     /// Exact-bundle-ID, exact-path, exact-version, exactly-one-process allowlist.
@@ -30,6 +31,103 @@ public enum ShadowrocketAXTarget {
             return .failure(.wrongVersion)
         }
         return .success(app)
+    }
+
+    /// Open the exact installed official application, never the menu helper
+    /// or packet-tunnel extension. Only called from an explicit UI preflight
+    /// (including Dock open/reopen), never during an in-flight recovery.
+    /// Completion is delivered once, on the main queue.
+    public static func prepareForUserOperation(
+        completion: @escaping (Result<NSRunningApplication, LocateError>) -> Void
+    ) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let current = locate()
+        guard case .failure(.notRunning) = current else {
+            completion(current)
+            return
+        }
+        let url = URL(fileURLWithPath: expectedBundlePath, isDirectory: true)
+        guard url.resolvingSymlinksInPath().path == expectedBundlePath,
+              let bundle = Bundle(url: url), bundle.bundleIdentifier == bundleIdentifier else {
+            completion(.failure(.wrongPath)); return
+        }
+        guard bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == expectedShortVersion,
+              bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == expectedBuild else {
+            completion(.failure(.wrongVersion)); return
+        }
+        // Require the observed official App Store / developer designated
+        // requirement, not merely a matching mutable Info.plist.
+        let requirementText = """
+        (anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.9] exists or anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = JBJ55K5C9X) and identifier "com.liguangming.Shadowrocket"
+        """
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess,
+              let code,
+              SecRequirementCreateWithString(requirementText as CFString, [], &requirement) == errSecSuccess,
+              let requirement,
+              SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess else {
+            completion(.failure(.invalidSignature)); return
+        }
+        guard case .state(let vpn) = SystemVPNStatusProbe.read(),
+              TargetLaunchPolicy.mayLaunch(targetNotRunning: true,
+                  installedIdentityMatches: true, signatureValid: true,
+                  targetPermissionAllowed: ShadowrocketAXTrust.status() == .allowed,
+                  vpn: vpn, userPreflight: true) else {
+            completion(.failure(.launchNotAllowed)); return
+        }
+        // Avoid racing a user launching the app during the signature/probe.
+        let afterProbe = locate()
+        guard case .failure(.notRunning) = afterProbe else {
+            completion(afterProbe); return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.addsToRecentItems = false
+        configuration.createsNewApplicationInstance = false
+        configuration.allowsRunningApplicationSubstitution = false
+
+        var completed = false
+        func finish(_ result: Result<NSRunningApplication, LocateError>) {
+            guard !completed else { return }
+            completed = true
+            completion(result)
+        }
+        // Bounded, single launch request; no repeated launch, no fallback
+        // process or path, and no automatic route write on timeout.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            finish(.failure(.launchTimedOut))
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+            DispatchQueue.main.async {
+                guard !completed else { return }
+                guard error == nil, let app,
+                      app.bundleIdentifier == bundleIdentifier,
+                      app.bundleURL?.standardizedFileURL.path == expectedBundlePath else {
+                    finish(.failure(.launchFailed)); return
+                }
+                // Allow the new AppKit process to finish opening its UI.
+                let deadline = Date().addingTimeInterval(5)
+                func waitForTarget() {
+                    guard !completed else { return }
+                    switch locate() {
+                    case .success(let ready):
+                        if ready.isFinishedLaunching {
+                            finish(.success(ready))
+                        } else if Date() < deadline {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: waitForTarget)
+                        } else {
+                            finish(.failure(.launchTimedOut))
+                        }
+                    case .failure(.notRunning) where Date() < deadline:
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: waitForTarget)
+                    case .failure(let error):
+                        finish(.failure(error))
+                    }
+                }
+                waitForTarget()
+            }
+        }
     }
 }
 

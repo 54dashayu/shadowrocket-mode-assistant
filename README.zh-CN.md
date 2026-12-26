@@ -2,7 +2,7 @@
 
 <img src="Resources/Icon/AppIcon-1254.png" width="144" alt="三色网络模式图标">
 
-**独立运行的 macOS 本机 Shadowrocket 模式切换工具。** v1.1.2 源码版，暂不提供可下载的应用二进制。[English](README.md) · [MIT 许可证](LICENSE)
+**独立运行的 macOS 本机 Shadowrocket 模式切换工具。** v1.1.4 源码版，暂不提供可下载的应用二进制。[English](README.md) · [MIT 许可证](LICENSE)
 
 不是 Shadowrocket 官方工具，也未获其背书。需用户自行安装并配置好 Shadowrocket。
 
@@ -38,6 +38,8 @@ Shadowrocket 的界面，不管理节点、不建立代理连接。**配置** �
   代理类型选择页。
 - `scutil --nc list` 中 Shadowrocket 的 VPN 为已连接。
 
+自 v1.1.4 起，如果菜单栏和 VPN 仍在运行但 Shadowrocket 主程序已退出，打开助手或点击模式可在已确认权限、VPN 已连接、版本/路径及官方签名匹配时自动唤起一次主程序，并等待就绪、重新读回。安全回退期间不自动唤起。窗口标题显示实际版本号。
+
 未知版本、路径、语言/界面形态、不唯一控件、读不到的字段或未知 VPN 都
 **停止**。没有猜文本、坐标点击、盲 Toggle 或“仍然继续”的路径。
 详见 [COMPATIBILITY.md](COMPATIBILITY.md)。
@@ -60,7 +62,7 @@ Swift 6.4.4）。没有第三方依赖。
 
 ```sh
 bash scripts/build_app_icon.sh      # 可选：从保留的 1254px 原图重建 AppIcon.icns
-bash scripts/check_offline.sh       # 175 项只依赖核心逻辑的合成检查
+bash scripts/check_offline.sh       # 184 项只依赖核心逻辑的合成检查
 BUNDLE_ID='com.yourorg.shadowrocket-mode-assistant' bash scripts/build_app.sh
 
 # 使用自己的 Developer ID

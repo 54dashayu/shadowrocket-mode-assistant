@@ -783,5 +783,18 @@ func checkColdLaunchPolicy() {
           "no cold launch during non-user timed recovery")
 }
 checkColdLaunchPolicy()
+func checkTargetVisibilityPolicy() {
+    check(TargetVisibilityPolicy.mayReveal(hidden: true, exactTarget: true, permissionAllowed: true, vpn: .connected, userPreflight: true), "reveal only before verified user operation")
+    check(!TargetVisibilityPolicy.mayReveal(hidden: true, exactTarget: false, permissionAllowed: true, vpn: .connected, userPreflight: true), "wrong process cannot be revealed")
+    check(!TargetVisibilityPolicy.mayReveal(hidden: true, exactTarget: true, permissionAllowed: false, vpn: .connected, userPreflight: true), "denied target cannot be revealed")
+    check(!TargetVisibilityPolicy.mayReveal(hidden: true, exactTarget: true, permissionAllowed: true, vpn: .unknown, userPreflight: true), "unknown VPN cannot reveal")
+    check(!TargetVisibilityPolicy.mayReveal(hidden: true, exactTarget: true, permissionAllowed: true, vpn: .connected, userPreflight: false), "timer may not reveal")
+    check(TargetVisibilityPolicy.mayHide(exactSameProcess: true, fullyVerified: true, pendingRecovery: false, permissionAllowed: true), "hide after fresh verified result")
+    check(!TargetVisibilityPolicy.mayHide(exactSameProcess: false, fullyVerified: true, pendingRecovery: false, permissionAllowed: true), "no hiding a different process")
+    check(!TargetVisibilityPolicy.mayHide(exactSameProcess: true, fullyVerified: false, pendingRecovery: false, permissionAllowed: true), "no hiding a failed result")
+    check(!TargetVisibilityPolicy.mayHide(exactSameProcess: true, fullyVerified: true, pendingRecovery: true, permissionAllowed: true), "never hide during recovery")
+    check(!TargetVisibilityPolicy.mayHide(exactSameProcess: true, fullyVerified: true, pendingRecovery: false, permissionAllowed: false), "no hiding when access revoked")
+}
+checkTargetVisibilityPolicy()
 
 print("Offline mock checks passed: \(checksPassed). No AppKit, Accessibility, Shortcuts, or network code was imported or run.")

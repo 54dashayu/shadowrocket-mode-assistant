@@ -2,7 +2,7 @@
 
 <img src="Resources/Icon/AppIcon-1254.png" width="144" alt="Three-color network mode icon">
 
-**An independent, local-only macOS helper for Shadowrocket.** Source release v1.1.4; no downloadable application binary yet. [中文说明](README.zh-CN.md) · [MIT License](LICENSE)
+**An independent, local-only macOS helper for Shadowrocket.** Source release v1.1.5; no downloadable application binary yet. [中文说明](README.zh-CN.md) · [MIT License](LICENSE)
 
 Not affiliated with or endorsed by Shadowrocket. The name identifies the separate app this tool operates. The user must already have a working Shadowrocket configuration.
 
@@ -48,6 +48,8 @@ The only validated environment is:
 
 As of v1.1.4, if the only missing component is the main Shadowrocket app, opening this assistant or selecting a mode can launch the exact installed, signature-verified app once, but only with target access and a previously connected VPN. The menu-bar helper and VPN extension may remain running independently. It waits for the main process and reads fresh state, with no launch or mode write from a recovery timer.
 
+v1.1.5 also hides the verified Shadowrocket window after successful reads and mode changes, without quitting it or disconnecting the VPN. A hidden window cannot be reliably read through AX, so the assistant temporarily reveals it during user operations, then hides it again after a fresh verified result. It does not hide during timed recovery or on failure. A window can briefly appear; a running Dock icon can remain.
+
 Unknown version, bundle path, language/UI shape, ambiguous controls, unknown
 fields or missing VPN **stop the operation**. No alternative text matching,
 coordinate tapping, blind toggle or “continue anyway” path exists. Details:
@@ -77,7 +79,7 @@ toolchain (verified with Swift 6.4.4). No third-party packages.
 # Optional: regenerate AppIcon.icns from the retained original 1254px PNG
 bash scripts/build_app_icon.sh
 
-# 184 synthetic, core-only checks. No real AX/Shortcut/network call.
+# 194 synthetic, core-only checks. No real AX/Shortcut/network call.
 bash scripts/check_offline.sh
 
 # Ad-hoc local development build (choose your own bundle id)

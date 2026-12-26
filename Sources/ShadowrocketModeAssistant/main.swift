@@ -24,6 +24,7 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
 
     private var window: NSWindow?
     private var lastState: ReadbackState?
+    private var lastReadProcessID: pid_t?
     private var running = false
     private var pendingHideToken: UUID?
     private enum SwitchPurpose {
@@ -350,6 +351,7 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
 
     private func clearStateWithFailure(_ message: String) {
         lastState = nil
+        lastReadProcessID = nil
         setStatus(tone: .failure,
                   headline: "⚠️ 未核验",
                   facts: "全局路由：未知　　·　　代理类型：未知　　·　　VPN：未知",
@@ -380,6 +382,8 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
                     detail = "Shadowrocket 主程序未运行，且 VPN 未确认已连接或权限未允许。请手动打开并确认 VPN 后重试。"
                 case .launchTimedOut, .launchFailed, .notRunning:
                     detail = "Shadowrocket 主程序尚未就绪；请打开其窗口后点「重新读取」。"
+                case .revealFailed:
+                    detail = "Shadowrocket 暂时无法显示可读取窗口；请从菜单栏点击「打开 Shadowrocket」后重新读取。"
                 default:
                     detail = "无法确认唯一匹配版本、路径和签名的 Shadowrocket（\(error)）；请检查安装。"
                 }
@@ -399,11 +403,35 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
         switch readback.readFullState() {
         case .success(let state):
             lastState = state
+            lastReadProcessID = app.processIdentifier
             showState(state, detail: detailOnSuccess)
             return state
         case .failure(let failure):
             clearStateWithFailure("停止：\(failure.message)")
             return nil
+        }
+    }
+
+    /// Re-hide only the exact process that just returned a fully verified
+    /// mode. Never hide during timed validation, interrupted recovery, or
+    /// failure; never quit or suspend the main program or VPN helper.
+    private func hideVerifiedTargetWindow() {
+        guard let state = lastState, let pid = lastReadProcessID,
+              case .success(let app) = ShadowrocketAXTarget.locate(),
+              TargetVisibilityPolicy.mayHide(
+                  exactSameProcess: pid == app.processIdentifier,
+                  fullyVerified: ModeTarget.all.contains {
+                      Policy.isFullyVerified(target: $0, in: state.observation)
+                  },
+                  pendingRecovery: activeAttempt != nil || interruptedAttempt != nil,
+                  permissionAllowed: ShadowrocketAXTrust.status() == .allowed) else { return }
+        if !app.isHidden { _ = app.hide() }
+        // The OS reports visibility asynchronously. Do not mistake the
+        // immediate return value for observed hidden state.
+        if app.isHidden {
+            detailValue.stringValue += " Shadowrocket 已隐藏至后台。"
+        } else {
+            detailValue.stringValue += " 已请求将 Shadowrocket 隐藏到后台。"
         }
     }
 
@@ -633,6 +661,8 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
                 } else if let notice = self.interruptedNotice {
                     self.interruptedNotice = nil
                     self.detailValue.stringValue = notice
+                } else if state != nil {
+                    self.hideVerifiedTargetWindow()
                 }
             }
             if self.interruptedAttempt != nil {
@@ -831,6 +861,7 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
                                        actionPerformed: Bool) {
         switch purpose {
         case .normal:
+            hideVerifiedTargetWindow()
             scheduleWindowCollapse()
         case .startSafeTest:
             if actionPerformed {
@@ -878,6 +909,7 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
             activeAttempt = nil
             persistActiveAttempt()
             detailValue.stringValue = "已恢复 🟢 日常分流（配置+HTTP、VPN 已连接）。"
+            hideVerifiedTargetWindow()
             scheduleWindowCollapse()
             return
         }
@@ -908,6 +940,7 @@ final class ReleaseAppDelegate: NSObject, NSApplicationDelegate {
         persistActiveAttempt()
         detailValue.stringValue = recoveryResultMessage(reason, accepted: accepted)
         if accepted {
+            hideVerifiedTargetWindow()
             scheduleWindowCollapse()
         } else if let window {
             showWindow(window)

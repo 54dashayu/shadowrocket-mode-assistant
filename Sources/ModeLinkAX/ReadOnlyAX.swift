@@ -12,7 +12,7 @@ public enum ShadowrocketAXTarget {
     public static let expectedBundlePath = "/Applications/Shadowrocket.app"
 
     public enum LocateError: Error, Equatable {
-        case notRunning, ambiguous, wrongPath, wrongVersion, invalidSignature, launchNotAllowed, launchFailed, launchTimedOut
+        case notRunning, ambiguous, wrongPath, wrongVersion, invalidSignature, launchNotAllowed, launchFailed, launchTimedOut, revealFailed
     }
 
     /// Exact-bundle-ID, exact-path, exact-version, exactly-one-process allowlist.
@@ -42,6 +42,50 @@ public enum ShadowrocketAXTarget {
     ) {
         dispatchPrecondition(condition: .onQueue(.main))
         let current = locate()
+        if case .success(let app) = current {
+            // Hidden windows are not accepted by the strict AX reader.
+            // Reveal only the exact existing target immediately before a
+            // user operation, not from a timer or unrelated background work.
+            if app.isHidden {
+                guard case .state(let vpn) = SystemVPNStatusProbe.read(),
+                      TargetVisibilityPolicy.mayReveal(hidden: true,
+                          exactTarget: true,
+                          permissionAllowed: ShadowrocketAXTrust.status() == .allowed,
+                          vpn: vpn, userPreflight: true),
+                      case .success(let fresh) = locate(),
+                      fresh.processIdentifier == app.processIdentifier else {
+                    completion(.failure(.revealFailed)); return
+                }
+                // The return value is not reliable: macOS can report false
+                // while asynchronously making the same process visible.
+                // Trust only the freshly observed isHidden flag.
+                _ = fresh.unhide()
+                let deadline = Date().addingTimeInterval(3)
+                let activationFallbackAt = Date().addingTimeInterval(0.75)
+                var usedActivationFallback = false
+                func waitForVisible() {
+                    guard case .success(let ready) = locate(),
+                          ready.processIdentifier == app.processIdentifier else {
+                        completion(.failure(.revealFailed)); return
+                    }
+                    if !ready.isHidden {
+                        completion(.success(ready))
+                    } else if Date() < deadline {
+                        if !usedActivationFallback && Date() >= activationFallbackAt {
+                            usedActivationFallback = true
+                            _ = ready.activate(options: [.activateAllWindows])
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: waitForVisible)
+                    } else {
+                        completion(.failure(.revealFailed))
+                    }
+                }
+                waitForVisible()
+            } else {
+                completion(current)
+            }
+            return
+        }
         guard case .failure(.notRunning) = current else {
             completion(current)
             return

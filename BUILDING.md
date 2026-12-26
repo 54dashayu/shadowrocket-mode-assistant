@@ -35,7 +35,7 @@ source and never launches an app.
 bash scripts/check_offline.sh
 ```
 
-Expected final line: `Offline mock checks passed: 184. No AppKit, Accessibility,
+Expected final line: `Offline mock checks passed: 194. No AppKit, Accessibility,
 Shortcuts, or network code was imported or run.`
 
 The checks import only `ModeLinkCore`. They use synthetic observations and
@@ -66,7 +66,7 @@ After changing the bundle id or signing identity, macOS may ask for the
 target-scoped permission again. That is a system decision; the project does
 not alter TCC or Gatekeeper.
 
-The v1.1.4 source builds with the same toolchain; on 2026-12-26 the core-only executable reported 184 passing checks and the local Developer ID candidate built and passed signature verification. Build output and caches are ignored and are not included in this source-only repository.
+The v1.1.5 source builds with the same toolchain; on 2026-12-26 the core-only executable reported 194 passing checks and the local Developer ID candidate built and passed signature verification. Build output and caches are ignored and are not included in this source-only repository.
 
 ## What the generated app does — and does not — include
 

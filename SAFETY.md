@@ -66,6 +66,10 @@ Direct is gated until the app has completed a local timed self-test.
 
 The main app, menu-bar helper and VPN tunnel are separate processes. If the main app is absent when the user opens/reopens the assistant, requests a fresh read or selects a mode, the assistant may issue one bounded non-activating launch request for the exact supported app. It checks bundle path, identifier, exact version/build, the observed official signing requirement, the target-scoped permission, and the VPN's current connected state. It requires a fresh read before any mode change. A refusal/timeout before writes is not a failed mode switch and does not award validation; an identity mismatch invalidates prior validation. Existing timed recovery paths never launch a process. A closed window or exited main app does not itself disconnect the VPN; an unknown or disconnected VPN still stops.
 
+## Background-window behavior (v1.1.5)
+
+An actual hidden Shadowrocket window is not a readable visible AX standard window. Before an explicit user operation, the assistant re-displays only the verified target if the target permission and connected VPN are confirmed. It checks the actual hidden flag rather than trusting the immediate `unhide()` return code; a bounded activation fallback is allowed for the same process. Following a fresh complete verification, it requests hiding the same process, after the switch or after a successful final timed recovery. No process termination, VPN disconnection, other-app hiding, or visibility changes during an active timer or failure. Windows may briefly appear; running Dock icons are not controlled.
+
 ## Sleep, quit, restart and expiry
 
 - If a persisted attempt exists at launch, it is **never resumed or awarded**:
